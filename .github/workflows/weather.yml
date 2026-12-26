@@ -1,0 +1,35 @@
+name: weather
+# 3시간마다 오늘 날씨를 모아 weather 가지에 today.json 하나만 덮어쓴다(기록이 쌓이지 않음)
+on:
+  schedule:
+    - cron: '23 */3 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/**', '.github/workflows/weather.yml']
+permissions:
+  contents: write
+  actions: write
+concurrency: weather
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q "numpy<3" eccodes==2.51.0
+      - run: mkdir out && python tools/weather.py out/today.json
+      - name: publish
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd out && git init -q -b weather && git add today.json
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -q -m "weather"
+          git push -q -f "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" weather
+      - name: keep schedule on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/weather.yml/enable"
